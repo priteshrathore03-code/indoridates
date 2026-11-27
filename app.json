@@ -1,4 +1,4 @@
-﻿{
+{
     "expo":  {
                  "name":  "Todo",
                  "slug":  "indoridates",
@@ -38,6 +38,7 @@
                                                   }
                              },
                  "ios":  {
+                             "icon": "./assets/todo-ios-icon-1024.png",
                              "bundleIdentifier":  "com.indoridates.app",
                              "buildNumber":  "2",
                              "config":  {
