@@ -60,6 +60,10 @@ export default function ChatRoom() {
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<any>(null);
   const [otherUser, setOtherUser] = useState<any>(null);
+  const [roomInfo, setRoomInfo] = useState<any>(null);
+  const [groupMembers, setGroupMembers] = useState<any[]>([]);
+  const [groupMemberNames, setGroupMemberNames] = useState<Record<string, string>>({});
+  const isGroupRoom = roomInfo?.type === "group";
   const [isOnline, setIsOnline] = useState(false);
   const [status, setStatus] = useState<any>(null);
   const [blocked, setBlocked] = useState(false);
@@ -70,23 +74,66 @@ export default function ChatRoom() {
   const myUid = auth.currentUser?.uid;
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   useEffect(() => {
-    const loadUser = async () => {
-      if (!roomId || !myUid) return;
+    if (!roomId || !myUid) return;
 
-      const roomSnap = await getDoc(doc(db, "chatRooms", String(roomId)));
-      if (!roomSnap.exists()) return;
+    let active = true;
+    const roomRef = doc(db, "chatRooms", String(roomId));
+
+    const unsubscribe = onSnapshot(roomRef, async (roomSnap) => {
+      if (!active || !roomSnap.exists()) return;
 
       const data = roomSnap.data();
-      const otherUid = data.users.find((u: string) => u !== myUid);
+      if (!active) return;
 
-      const userSnap = await getDoc(doc(db, "users", otherUid));
-      if (userSnap.exists()) {
+      if (data.type === "group") {
+        setOtherUser(null);
+        setRoomInfo(data);
+
+        const memberUids: string[] = data.users || [];
+        const members = await Promise.all(
+          memberUids.map(async (uid) => {
+            const memberSnap = await getDoc(doc(db, "profiles", uid));
+
+            return memberSnap.exists()
+              ? { ...memberSnap.data(), uid }
+              : { uid, name: "Member", photos: [] };
+          }),
+        );
+
+        if (!active) return;
+
+        setGroupMembers(members);
+
+        const names: Record<string, string> = {};
+        members.forEach((member) => {
+          names[member.uid] = member.name || "Member";
+        });
+        setGroupMemberNames(names);
+        return;
+      }
+
+      setRoomInfo(data);
+      setGroupMembers([]);
+      setGroupMemberNames({});
+
+      const otherUid = (data.users || []).find(
+        (uid: string) => uid !== myUid,
+      );
+
+      if (!otherUid) return;
+
+      const userSnap = await getDoc(doc(db, "profiles", otherUid));
+
+      if (active && userSnap.exists()) {
         setOtherUser({ ...userSnap.data(), uid: otherUid });
       }
-    };
+    });
 
-    loadUser();
-  }, [roomId]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [roomId, myUid]);
 
   useEffect(() => {
     if (!otherUser?.uid) return;
@@ -230,6 +277,39 @@ export default function ChatRoom() {
 
         createdAt: serverTimestamp(),
       });
+
+      if (isGroupRoom) {
+        try {
+          await updateDoc(doc(db, "chatRooms", String(roomId)), {
+            lastMessage: {
+              text: "Document: " + file.name,
+              senderId: myUid,
+              type: "document",
+              createdAt: serverTimestamp(),
+            },
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          console.log("GROUP DOCUMENT PREVIEW ERROR =>", error);
+        }
+
+        const senderName =
+          groupMemberNames[myUid || ""] || "A member";
+
+        for (const member of groupMembers) {
+          if (member.uid === myUid) continue;
+
+          try {
+            await sendPersonalNotification(
+              member.uid,
+              "New document in " + (roomInfo?.groupName || "Group Event"),
+              senderName + " shared a document: " + file.name,
+            );
+          } catch (error) {
+            console.log("GROUP DOCUMENT NOTIFICATION ERROR =>", member.uid, error);
+          }
+        }
+      }
 
       Alert.alert("Success", "Document sent.");
     } catch (e: any) {
@@ -378,43 +458,65 @@ export default function ChatRoom() {
   };
   const sendVoiceMessage = async () => {
     try {
-      if (!recordedUri || !otherUser) return;
+      if (!recordedUri || (!otherUser && !isGroupRoom)) return;
 
       const voiceUrl = await uploadVoice(recordedUri);
 
       await addDoc(collection(db, "messages"), {
         roomId: String(roomId),
         senderId: myUid,
-
         type: "voice",
         text: "",
-
         mediaUrl: voiceUrl,
-
         thumbnail: "",
         fileName: "",
         fileSize: 0,
         duration: recordingTime,
-
         replyTo: null,
         reactions: {},
-
         edited: false,
         deletedFor: [],
-
         status: "sending",
-
         sentAt: null,
         deliveredAt: null,
         readAt: null,
-
         createdAt: serverTimestamp(),
       });
 
+      if (isGroupRoom) {
+        try {
+          await updateDoc(doc(db, "chatRooms", String(roomId)), {
+            lastMessage: {
+              text: "Voice message",
+              senderId: myUid,
+              type: "voice",
+              createdAt: serverTimestamp(),
+            },
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          console.log("GROUP VOICE PREVIEW UPDATE ERROR =>", error);
+        }
+
+        for (const member of groupMembers) {
+          if (member.uid === myUid) continue;
+          try {
+            await sendPersonalNotification(
+              member.uid,
+              `New message in ${roomInfo?.groupName || "Group Event"}`,
+              `${groupMemberNames[myUid || ""] || "A member"} sent a voice message.`,
+            );
+          } catch (error) {
+            console.log("GROUP VOICE NOTIFICATION ERROR =>", member.uid, error);
+          }
+        }
+      }
+
       setRecordedUri(null);
       setRecordingTime(0);
-    } catch (e) {
-      console.log("VOICE SEND ERROR =>", e);
+    } catch (error) {
+      console.log("VOICE SEND ERROR =>", error);
+      Alert.alert("Voice message failed", "Please try again.");
     }
   };
   const playVoice = async (url: string) => {
@@ -425,52 +527,80 @@ export default function ChatRoom() {
     }
   };
   const sendMessage = async () => {
-    if (!text.trim() || blocked || !otherUser) return;
+    if (!text.trim() || blocked || (!otherUser && !isGroupRoom)) return;
 
-    const messageText = text;
+    const messageText = text.trim();
     setText("");
 
-    await addDoc(collection(db, "messages"), {
-      roomId: String(roomId),
-      senderId: myUid,
+    try {
+      await addDoc(collection(db, "messages"), {
+        roomId: String(roomId),
+        senderId: myUid,
+        type: "text",
+        text: messageText,
+        mediaUrl: "",
+        thumbnail: "",
+        fileName: "",
+        fileSize: 0,
+        duration: 0,
+        replyTo: replyTo
+          ? {
+              id: replyTo.id,
+              senderId: replyTo.senderId,
+              text: replyTo.text,
+            }
+          : null,
+        reactions: {},
+        edited: false,
+        deletedFor: [],
+        status: "sending",
+        sentAt: null,
+        deliveredAt: null,
+        readAt: null,
+        createdAt: serverTimestamp(),
+      });
 
-      type: "text",
-      text: messageText,
+      setReplyTo(null);
 
-      mediaUrl: "",
-      thumbnail: "",
-      fileName: "",
-      fileSize: 0,
-      duration: 0,
+      if (isGroupRoom) {
+        try {
+          await updateDoc(doc(db, "chatRooms", String(roomId)), {
+            lastMessage: {
+              text: messageText,
+              senderId: myUid,
+              type: "text",
+              createdAt: serverTimestamp(),
+            },
+            updatedAt: serverTimestamp(),
+          });
+        } catch (error) {
+          console.log("GROUP MESSAGE PREVIEW UPDATE ERROR =>", error);
+        }
 
-      replyTo: replyTo
-        ? {
-            id: replyTo.id,
-            senderId: replyTo.senderId,
-            text: replyTo.text,
+        for (const member of groupMembers) {
+          if (member.uid === myUid) continue;
+          try {
+            await sendPersonalNotification(
+              member.uid,
+              `New message in ${roomInfo?.groupName || "Group Event"}`,
+              `${groupMemberNames[myUid || ""] || "A member"}: ${messageText}`,
+            );
+          } catch (error) {
+            console.log("GROUP MESSAGE NOTIFICATION ERROR =>", member.uid, error);
           }
-        : null,
-      reactions: {},
-
-      edited: false,
-      deletedFor: [],
-
-      status: "sending",
-
-      sentAt: null,
-      deliveredAt: null,
-      readAt: null,
-
-      createdAt: serverTimestamp(),
-    });
-    setReplyTo(null);
-
-    // Send Notification to the other user
-    await sendPersonalNotification(
-      otherUser.uid,
-      `New message from ${otherUser.name}`,
-      messageText,
-    );
+        }
+      } else if (otherUser) {
+        await sendPersonalNotification(
+          otherUser.uid,
+          `New message from ${otherUser.name}`,
+          messageText,
+        );
+      }
+    } catch (error) {
+      console.log("MESSAGE SEND ERROR =>", error);
+      setText(messageText);
+      Alert.alert("Message failed", "Please try sending it again.");
+    }
   };
 
   const handleOptions = async () => {
@@ -547,7 +677,36 @@ export default function ChatRoom() {
                 <Text style={{ color: "white", fontSize: 18 }}>←</Text>
               </TouchableOpacity>
 
-              {otherUser && (
+              {isGroupRoom ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 21,
+                      backgroundColor: "#292044",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text style={{ fontSize: 22 }}>👥</Text>
+                  </View>
+                  <View>
+                    <Text style={styles.headerName}>
+                      {roomInfo?.groupName || "Group Event"}
+                    </Text>
+                    <Text style={{ color: "#BBBBBB", fontSize: 12 }}>
+                      {groupMembers.length} members
+                    </Text>
+                  </View>
+                </View>
+              ) : otherUser ? (
                 <TouchableOpacity
                   style={{
                     flexDirection: "row",
@@ -562,7 +721,6 @@ export default function ChatRoom() {
                   />
                   <View>
                     <Text style={styles.headerName}>{otherUser.name}</Text>
-
                     <Text
                       style={{
                         color: isOnline ? "#4CAF50" : "#BBBBBB",
@@ -570,7 +728,7 @@ export default function ChatRoom() {
                       }}
                     >
                       {isOnline
-                        ? "🟢 Online"
+                        ? "?? Online"
                         : status?.lastSeen
                           ? `Last seen ${new Date(
                               status.lastSeen,
@@ -582,14 +740,16 @@ export default function ChatRoom() {
                     </Text>
                   </View>
                 </TouchableOpacity>
-              )}
+              ) : null}
 
-              <TouchableOpacity
-                style={{ marginLeft: "auto" }}
-                onPress={handleOptions}
-              >
-                <Text style={{ color: "white", fontSize: 22 }}>⋮</Text>
-              </TouchableOpacity>
+              {!isGroupRoom && otherUser && (
+                <TouchableOpacity
+                  style={{ marginLeft: "auto" }}
+                  onPress={handleOptions}
+                >
+                  <Text style={{ color: "white", fontSize: 22 }}>?</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             {blocked && (
@@ -622,6 +782,18 @@ export default function ChatRoom() {
                     }}
                     style={[styles.msg, isMe ? styles.myMsg : styles.otherMsg]}
                   >
+                    {isGroupRoom && !isMe && (
+                      <Text
+                        style={{
+                          color: "#D8B7FF",
+                          fontSize: 12,
+                          fontWeight: "bold",
+                          marginBottom: 5,
+                        }}
+                      >
+                        {groupMemberNames[item.senderId] || "Group member"}
+                      </Text>
+                    )}
                     <View
                       style={{ flexDirection: "row", alignItems: "center" }}
                     >
@@ -645,7 +817,9 @@ export default function ChatRoom() {
                           >
                             {item.replyTo.senderId === myUid
                               ? "You"
-                              : otherUser?.name}
+                              : isGroupRoom
+                                ? groupMemberNames[item.replyTo.senderId] || "Group member"
+                                : otherUser?.name || "Member"}
                           </Text>
 
                           <Text

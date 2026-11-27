@@ -27,7 +27,7 @@ export default function PublicProfile() {
     const loadProfile = async () => {
       if (!uid) return;
 
-      const snap = await getDoc(doc(db, "users", String(uid)));
+      const snap = await getDoc(doc(db, "profiles", String(uid)));
       if (snap.exists()) {
         setProfile(snap.data());
       }

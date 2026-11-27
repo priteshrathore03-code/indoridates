@@ -1,9 +1,10 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { addDoc, collection, serverTimestamp, doc, getDoc, updateDoc } from "firebase/firestore";
 import { Alert, Image, StyleSheet, Text, TouchableOpacity } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth, db } from "../firebaseConfig";
 import { uploadImage } from "../services/mediaService";
+import { sendPersonalNotification } from "../services/notificationService";
 
 export default function ImagePreview() {
   const router = useRouter();
@@ -17,46 +18,96 @@ export default function ImagePreview() {
     try {
       if (!mediaUri) return;
 
+      const uid = auth.currentUser?.uid;
+      if (!uid) {
+        Alert.alert("Login Required", "Please login again.");
+        return;
+      }
+
       Alert.alert("Uploading...", "Please wait");
 
       const imageUrl = await uploadImage(String(mediaUri));
 
       await addDoc(collection(db, "messages"), {
         roomId: String(roomId),
-        senderId: auth.currentUser?.uid,
-
+        senderId: uid,
         type: mediaType,
         text: "",
-
         mediaUrl: imageUrl,
         thumbnail: "",
         fileName: "",
         fileSize: 0,
         duration: 0,
-
         replyTo: null,
         reactions: {},
-
         edited: false,
         deletedFor: [],
-
         status: "sending",
-
         sentAt: null,
         deliveredAt: null,
         readAt: null,
-
         createdAt: serverTimestamp(),
       });
 
-      router.back();
-    } catch (e: any) {
-      console.log("UPLOAD ERROR =>", e);
+      // Only group rooms get the additional notifications and preview update.
+      try {
+        const roomRef = doc(db, "chatRooms", String(roomId));
+        const roomSnap = await getDoc(roomRef);
 
-      Alert.alert("Upload Error", JSON.stringify(e?.message || e));
+        if (roomSnap.exists()) {
+          const roomData = roomSnap.data();
+
+          if (roomData.type === "group") {
+            const previewText = mediaType === "video" ? "Video" : "Photo";
+
+            await updateDoc(roomRef, {
+              lastMessage: {
+                text: previewText,
+                senderId: uid,
+                type: mediaType,
+                createdAt: serverTimestamp(),
+              },
+              updatedAt: serverTimestamp(),
+            });
+
+            let senderName = auth.currentUser?.displayName || "A member";
+
+            try {
+              const senderSnap = await getDoc(doc(db, "profiles", uid));
+              if (senderSnap.exists()) {
+                senderName = senderSnap.data().name || senderName;
+              }
+            } catch (error) {
+              console.log("SENDER NAME LOOKUP ERROR =>", error);
+            }
+
+            for (const memberUid of roomData.users || []) {
+              if (memberUid === uid) continue;
+
+              try {
+                await sendPersonalNotification(
+                  memberUid,
+                  "New message in " + (roomData.groupName || "Group Event"),
+                  senderName + " shared a " + previewText.toLowerCase() + "."
+                );
+              } catch (error) {
+                console.log("GROUP MEDIA NOTIFICATION ERROR =>", memberUid, error);
+              }
+            }
+          }
+        }
+      } catch (error) {
+        console.log("GROUP MEDIA PREVIEW ERROR =>", error);
+      }
+
+      router.back();
+    } catch (e) {
+      console.log("UPLOAD ERROR =>", e);
+      Alert.alert("Upload Error", JSON.stringify((e as any)?.message || e));
     }
   };
-  return (
+
+    return (
     <SafeAreaView style={styles.container}>
       <TouchableOpacity style={styles.close} onPress={() => router.back()}>
         <Text style={styles.icon}>✕</Text>

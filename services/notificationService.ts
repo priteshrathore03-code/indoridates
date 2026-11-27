@@ -21,7 +21,7 @@ export const sendPersonalNotification = async (
     const token = userSnap.data()?.pushToken;
 
     if (token) {
-      await fetch("https://exp.host/--/api/v2/push/send", {
+      const response = await fetch("https://exp.host/--/api/v2/push/send", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -33,41 +33,84 @@ export const sendPersonalNotification = async (
           sound: "default",
         }),
       });
+
+      const result = await response.json();
+      console.log("🔥 PUSH RESPONSE:", result);
     }
   } catch (error) {
     console.error("Error sending personal notification:", error);
   }
 };
 
-export const notifyAllMales = async (title: string, body: string) => {
+export const notifyUsers = async (
+  visibleTo: "male" | "female" | "everyone" | "verified",
+  hostUid: string,
+  title: string,
+  body: string,
+) => {
   try {
-    const q = query(collection(db, "users"), where("gender", "==", "male"));
+    let querySnapshot;
 
-    const querySnapshot = await getDocs(q);
+    if (visibleTo === "male") {
+      querySnapshot = await getDocs(
+        query(collection(db, "users"), where("gender", "==", "male"))
+      );
+    } else if (visibleTo === "female") {
+      querySnapshot = await getDocs(
+        query(collection(db, "users"), where("gender", "==", "female"))
+      );
+    } else {
+      querySnapshot = await getDocs(collection(db, "users"));
+    }
 
-    const tokens: string[] = [];
+    const messages: {
+      to: string;
+      title: string;
+      body: string;
+      sound: "default";
+    }[] = [];
 
     querySnapshot.forEach((item) => {
-      const token = item.data()?.pushToken;
-      if (token) tokens.push(token);
+      const data = item.data();
+
+      // Plan creator ko notification mat bhejo
+      if (item.id === hostUid) return;
+
+      // Verified only
+      if (
+        visibleTo === "verified" &&
+        data.verification?.status !== "verified"
+      ) {
+        return;
+      }
+
+      if (!data.pushToken) return;
+
+      messages.push({
+        to: data.pushToken,
+        title,
+        body,
+        sound: "default",
+      });
     });
 
-    if (tokens.length > 0) {
-      await fetch("https://exp.host/--/api/v2/push/send", {
+    if (messages.length === 0) return;
+
+    const response = await fetch(
+      "https://exp.host/--/api/v2/push/send",
+      {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          to: tokens,
-          title,
-          body,
-          sound: "default",
-        }),
-      });
-    }
+        body: JSON.stringify(messages),
+      }
+    );
+
+    const result = await response.json();
+    console.log("🔥 TODO PUSH:", result);
   } catch (error) {
-    console.error("Error notifying all males:", error);
+    console.error("Todo notification error:", error);
   }
 };
 
@@ -110,9 +153,9 @@ export const registerForPushNotifications = async (userId: string) => {
 
       token = tokenData.data;
 
-      console.log("✅ EXPO TOKEN:", token);
+      console.log("Γ£à EXPO TOKEN:", token);
     } catch (e) {
-      console.log("❌ Expo token fetch failed");
+      console.log("Γ¥î Expo token fetch failed");
       return;
     }
 
@@ -125,9 +168,9 @@ export const registerForPushNotifications = async (userId: string) => {
         { merge: true },
       );
 
-      console.log("✅ Push token saved successfully!");
+      console.log("Γ£à Push token saved successfully!");
     }
   } catch (error) {
-    console.error("❌ Token registration error:", error);
+    console.error("Γ¥î Token registration error:", error);
   }
 };

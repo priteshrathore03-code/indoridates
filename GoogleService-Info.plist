@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CLIENT_ID</key>
+	<string>860588660053-uju1gef2drr9tndtfgfj2hk3iid3tlft.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.860588660053-uju1gef2drr9tndtfgfj2hk3iid3tlft</string>
+	<key>ANDROID_CLIENT_ID</key>
+	<string>860588660053-21mn2bl7e9k08qdf7ke00eg9hcn85mup.apps.googleusercontent.com</string>
+	<key>API_KEY</key>
+	<string>AIzaSyCCYYpYTTiGisks-45n45J5tgAeSPlFqf4</string>
+	<key>GCM_SENDER_ID</key>
+	<string>860588660053</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.indoridates.app</string>
+	<key>PROJECT_ID</key>
+	<string>indoridates</string>
+	<key>STORAGE_BUCKET</key>
+	<string>indoridates.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:860588660053:ios:c8fb5a576a7183268c4bdc</string>
+	<key>DATABASE_URL</key>
+	<string>https://indoridates-default-rtdb.asia-southeast1.firebasedatabase.app</string>
+</dict>
+</plist>

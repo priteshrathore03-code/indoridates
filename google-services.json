@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "860588660053",
+    "firebase_url": "https://indoridates-default-rtdb.asia-southeast1.firebasedatabase.app",
     "project_id": "indoridates",
     "storage_bucket": "indoridates.firebasestorage.app"
   },
@@ -35,6 +36,72 @@
           "android_info": {
             "package_name": "com.indoridates.app2",
             "certificate_hash": "62ce33dbda567bb33eb2ebfcac20d206a96a1d18"
+          }
+        },
+        {
+          "client_id": "860588660053-p5rk7kth3hbavua92d5bog1pa87sdp7h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAMY6AWM6ZPZcVNjs1AHqXcOTUQR3PV2rM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "860588660053-p5rk7kth3hbavua92d5bog1pa87sdp7h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:860588660053:android:492b619c91c9c2328c4bdc",
+        "android_client_info": {
+          "package_name": "com.todo.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "860588660053-p5rk7kth3hbavua92d5bog1pa87sdp7h.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAMY6AWM6ZPZcVNjs1AHqXcOTUQR3PV2rM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "860588660053-p5rk7kth3hbavua92d5bog1pa87sdp7h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:860588660053:android:e05af9d0608f8f7d8c4bdc",
+        "android_client_info": {
+          "package_name": "com.todoofficial.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "860588660053-v6g0v3ojospj8qk6oq1hd3gf1qugff6v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.todoofficial.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
           }
         },
         {

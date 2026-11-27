@@ -1,11 +1,13 @@
-import { Feather, Ionicons } from "@expo/vector-icons";
+﻿import { Feather, Ionicons } from "@expo/vector-icons";
+import { useIAP } from "expo-iap";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,13 +16,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  notifyAllMales,
-  sendPersonalNotification,
-} from "../../services/notificationService";
+import { sendPersonalNotification } from "../../services/notificationService";
+import InterestPremiumModal from "../../platform/components/InterestPremiumModal";
 
 import { createChatRoom } from "../../data/chatStore";
 import {
+  acceptGroupEventRequests,
   addPlan,
   deletePlan,
   listenPlans,
@@ -32,12 +33,132 @@ import Slider from "@react-native-community/slider";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { useUserProfile } from "../../data/userProfile";
 import { auth, db } from "../../firebaseConfig";
+import { buyPremium, CREATOR_PRODUCT_ID, INTEREST_PRODUCT_ID, verifyAppleSubscription, getExistingPremiumPurchases } from "../../services/premiumBilling";
+import { activatePremium } from "../../services/premiumService";
 import FadeWrapper from "../components/FadeWrapper";
 import IndoreBackground from "../components/IndoreBackground";
 export default function Todo() {
   const router = useRouter();
+  const { templateTitle, templateBrief } = useLocalSearchParams<{
+    templateTitle?: string;
+    templateBrief?: string;
+  }>();
   const { user } = useUserProfile();
+  const {
+    connected,
+    subscriptions,
+    fetchProducts,
+    finishTransaction,
+  } = useIAP({
+    onPurchaseSuccess: async (purchase) => {
+      try {
+        console.log("? Purchase success:", purchase.productId);
 
+        if (purchase.purchaseState !== "purchased") {
+          console.log("? Purchase not completed:", purchase.purchaseState);
+          return;
+        }
+
+        const uid = user?.uid;
+        if (!uid) {
+          console.log("? User UID missing after purchase");
+          return;
+        }
+
+        let plan: "interest" | "creator" | null = null;
+
+        if (purchase.productId === INTEREST_PRODUCT_ID) {
+          plan = "interest";
+        } else if (purchase.productId === CREATOR_PRODUCT_ID) {
+          plan = "creator";
+        }
+
+        if (!plan) {
+          console.log("? Unknown premium product:", purchase.productId);
+          return;
+        }
+
+        if (Platform.OS === "ios") {
+          const signedTransaction = purchase.purchaseToken;
+
+          if (typeof signedTransaction !== "string" || !signedTransaction) {
+            throw new Error("Apple signed transaction data is missing.");
+          }
+
+          const verification = await verifyAppleSubscription({
+            signedTransaction,
+          });
+
+          if (!verification.data.verified) {
+            throw new Error("Apple transaction verification failed.");
+          }
+        } else {
+          await activatePremium(uid, plan);
+        }
+
+        await finishTransaction({
+          purchase,
+          isConsumable: false,
+        });
+
+        console.log("? Premium activated:", plan);
+        Alert.alert("Payment Successful", "Premium has been activated.");
+      } catch (error) {
+        console.log("? Purchase processing error:", error);
+        Alert.alert("Payment Error", "Payment completed but premium activation failed. Please contact support.");
+      }
+    },
+    onPurchaseError: (error) => {
+      console.log("? Purchase error:", error);
+      Alert.alert("Payment Error", error.message || "Unable to complete payment.");
+    },
+  });
+  const handleRestorePurchases = async () => {
+    if (Platform.OS !== "ios") return;
+
+    if (!user?.uid) {
+      Alert.alert("Login Required", "Please log in before restoring purchases.");
+      return;
+    }
+
+    try {
+      const purchases = await getExistingPremiumPurchases();
+      let restored = false;
+
+      for (const purchase of purchases ?? []) {
+        if (
+          purchase.productId !== INTEREST_PRODUCT_ID &&
+          purchase.productId !== CREATOR_PRODUCT_ID
+        ) continue;
+
+        const signedTransaction = purchase.purchaseToken;
+        if (typeof signedTransaction !== "string" || !signedTransaction) continue;
+
+        try {
+          const result = await verifyAppleSubscription({ signedTransaction });
+          if (result.data.verified) restored = true;
+        } catch (purchaseError) {
+          console.log("Individual purchase restore skipped:", purchaseError);
+          continue;
+        }
+      }
+
+      if (restored) {
+        setShowInterestPremium(false);
+        Alert.alert("Purchases Restored", "Your Premium subscription has been restored.");
+      } else {
+        Alert.alert("No Active Subscription", "No active Premium subscription was found for your Apple account.");
+      }
+    } catch (error) {
+      console.log("Restore purchases error:", error);
+      Alert.alert("Restore Error", "Unable to restore purchases. Please try again.");
+    }
+  };
+  const [showPremium, setShowPremium] = useState(false);
+  const [showInterestPremium, setShowInterestPremium] = useState(false);
+  const [premiumType, setPremiumType] = useState<"creator" | "interest">(
+  "creator"
+);
   const [plans, setPlans] = useState<PlanType[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [showRadius, setShowRadius] = useState(false);
@@ -45,13 +166,37 @@ export default function Todo() {
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
   const [brief, setBrief] = useState("");
-  const [visibleTo, setVisibleTo] = useState<"male" | "female" | "everyone">(
-    "male",
-  );
+  const [planKind, setPlanKind] = useState<"individual" | "group">("individual");
+  const [visibleTo, setVisibleTo] = useState<
+  "male" | "female" | "everyone" | "verified">(Platform.OS === "ios" ? "everyone" : "male");
   const [expandedPlans, setExpandedPlans] = useState<string[]>([]);
   const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
+  const [selectedGroupRequests, setSelectedGroupRequests] = useState<Record<string, string[]>>({});
+  const [activePlanTab, setActivePlanTab] = useState<"individual" | "group">("individual");
+  useEffect(() => {
+    if (!templateTitle || !user?.uid) return;
+
+    if (Platform.OS === "ios" ? user.premium?.plan !== "creator" : user.gender === "male" && user.premium?.plan !== "creator") {
+      setShowInterestPremium(true);
+      return;
+    }
+
+    setTitle(String(templateTitle));
+    setBrief(String(templateBrief || ""));
+    setShowForm(true);
+  }, [templateTitle, templateBrief, user?.uid, user?.gender, user?.premium?.plan]);
 
   const hasActivePlan = plans.some((p) => p.createdBy === user?.uid);
+  useEffect(() => {
+    if (!connected) return;
+
+    fetchProducts({
+      skus: ["interest_monthly", "creator_monthly"],
+      type: "subs",
+    }).catch((error) => {
+      console.log("? Premium products error:", error);
+    });
+  }, [connected]);
 
   useEffect(() => {
     const unsubscribe = listenPlans(async (data) => {
@@ -155,6 +300,9 @@ export default function Todo() {
         return false;
       }
     }
+    // iOS shows legacy gender-restricted plans to everyone.
+    if (Platform.OS === "ios" && (plan.visibleTo === "male" || plan.visibleTo === "female")) return true;
+
     // Plan visible to everyone
     if (plan.visibleTo === "everyone") {
       return true;
@@ -169,9 +317,19 @@ export default function Todo() {
     if (user.gender === "female" && plan.visibleTo === "female") {
       return true;
     }
-
+    // Verified users only
+// Verified users only
+if (plan.visibleTo === "verified") {
+  return user.verification?.status === "verified";
+}
     return false;
   });
+
+  const displayedPlans = visiblePlans.filter((plan) =>
+    activePlanTab === "group"
+      ? plan.planType === "group"
+      : plan.planType !== "group"
+  );
 
   const handleCreate = async () => {
     if (!title || !time || !brief) {
@@ -183,8 +341,12 @@ export default function Todo() {
       title,
       time,
       brief,
+      planType: planKind,
+      ...(planKind === "group" ? { maxParticipants: 6 } : {}),
+      acceptedMembers: [],
 
       createdBy: user.uid,
+      createdByGender: user.gender === "male" ? "male" : "female",
       createdByName: user.name || "User",
       createdByPhoto: user.photos?.[0] || "",
       latitude: user.latitude,
@@ -196,17 +358,12 @@ export default function Todo() {
       status: "open",
       visibleTo,
     });
-    
+
 
     setTitle("");
     setTime("");
     setBrief("");
-
-    await notifyAllMales(
-      "New Plan Alert! 🔥",
-      `${user.name} has posted a new plan. Check it out!`,
-    );
-
+    setPlanKind("individual");
     setShowForm(false);
   };
 
@@ -218,6 +375,36 @@ export default function Todo() {
   };
 
   const handleInterested = async (plan: PlanType) => {
+   if (Platform.OS === "ios") {
+  if (user.premium?.plan !== "interest" && user.premium?.plan !== "creator") {
+    setShowInterestPremium(true);
+    return;
+  }
+} else {
+  // Original Android eligibility preserved.
+  if (user.gender === "male") {
+    if (user.premium?.plan !== "interest" && user.premium?.plan !== "creator") {
+      setShowInterestPremium(true);
+      return;
+    }
+  }
+
+  let hostGender = plan.createdByGender;
+  if (!hostGender && plan.createdBy) {
+    const hostSnap = await getDoc(doc(db, "profiles", plan.createdBy));
+    if (hostSnap.exists()) {
+      const hostData = hostSnap.data();
+      if (hostData.gender === "male" || hostData.gender === "female") {
+        hostGender = hostData.gender;
+      }
+    }
+  }
+
+  if (user.gender === "female" && hostGender !== "male" && !user.premium?.active) {
+    setShowInterestPremium(true);
+    return;
+  }
+}
     if (!plan.id) return;
 
     if (plan.requests.some((r) => r.uid === user.uid)) {
@@ -238,11 +425,57 @@ export default function Todo() {
 
     await sendPersonalNotification(
       plan.createdBy,
-      "New Interest! ❤️",
+      "New Interest! ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¤ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¯ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¸ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â",
       `${user.name} is interested in your plan!`,
     );
 
     Alert.alert("Success", "Interest sent to the host!");
+  };
+
+  const toggleGroupRequest = (planId: string, requestId: string, maxSelectable: number) => {
+    setSelectedGroupRequests((previous) => {
+      const current = previous[planId] || [];
+      if (current.includes(requestId)) {
+        return { ...previous, [planId]: current.filter((id) => id !== requestId) };
+      }
+      if (current.length >= maxSelectable) {
+        Alert.alert('Group capacity reached', 'You can select only ' + maxSelectable + ' more member(s).');
+        return previous;
+      }
+      return { ...previous, [planId]: [...current, requestId] };
+    });
+  };
+
+  const handleAcceptSelectedGroup = async (plan: PlanType) => {
+    if (!plan.id || plan.planType !== 'group') return;
+    const selectedIds = selectedGroupRequests[plan.id] || [];
+    const selectedMembers = (plan.requests || []).filter((member) => selectedIds.includes(member.uid));
+    if (selectedMembers.length === 0) {
+      Alert.alert('Select members', 'Select at least one interested member.');
+      return;
+    }
+    try {
+      const result = await acceptGroupEventRequests(plan.id, selectedMembers);
+      for (const member of result.acceptedMembers) {
+        try {
+          await sendPersonalNotification(member.uid, 'Group Event Accepted!', 'You have been accepted for ' + plan.title + '. Open Messages to join the group chat.');
+        } catch (notificationError) {
+          console.log('Group acceptance notification error:', notificationError);
+        }
+      }
+      setSelectedGroupRequests((previous) => {
+        const next = { ...previous };
+        delete next[plan.id!];
+        return next;
+      });
+      Alert.alert('Members Accepted!', result.isFull
+        ? 'The group has reached 6 members. The event listing is now closed and the group chat is ready.'
+        : result.acceptedMembers.length + ' member(s) accepted. Group chat is ready.');
+      router.replace('/(tabs)/chat');
+    } catch (error) {
+      console.log('Group acceptance error:', error);
+      Alert.alert('Unable to accept members', error instanceof Error ? error.message : 'Please try again.');
+    }
   };
 
   const handleAccept = async (plan: PlanType, reqUid: string) => {
@@ -252,7 +485,7 @@ export default function Todo() {
 
     await sendPersonalNotification(
       reqUid,
-      "Plan Accepted! ✅",
+      "Plan Accepted! ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¦",
       `${user.name} accepted your request. Let's chat!`,
     );
 
@@ -261,7 +494,7 @@ export default function Todo() {
     for (const otherUser of otherUsers) {
       await sendPersonalNotification(
         otherUser.uid,
-        "Plan Closed ❌",
+        "Plan Closed ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚ÂÃƒÆ’Ã¢â‚¬Â¦ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢",
         "This plan has already been accepted by someone else.",
       );
     }
@@ -275,6 +508,41 @@ export default function Todo() {
   return (
     <IndoreBackground>
       <FadeWrapper>
+        <InterestPremiumModal
+  visible={showInterestPremium}
+  gender={user.gender as "male" | "female"}
+  onClose={() => setShowInterestPremium(false)}
+  onRestore={handleRestorePurchases}
+  onInterest={async () => {
+    try {
+      const product = subscriptions.find((p) => p.id === INTEREST_PRODUCT_ID);
+      if (!product) {
+        Alert.alert("Error", "Interest Pass is currently unavailable.");
+        return;
+      }
+      await buyPremium(product);
+      setShowInterestPremium(false);
+    } catch (error) {
+      console.log("Interest purchase error:", error);
+      Alert.alert("Payment Error", "Unable to start Interest Pass purchase.");
+    }
+  }}
+  onCreator={async () => {
+    try {
+      const product = subscriptions.find((p) => p.id === CREATOR_PRODUCT_ID);
+      if (!product) {
+        Alert.alert("Error", "Creator Pass is currently unavailable.");
+        return;
+      }
+      await buyPremium(product);
+      setShowInterestPremium(false);
+    } catch (error) {
+      console.log("Creator purchase error:", error);
+      Alert.alert("Payment Error", "Unable to start Creator Pass purchase.");
+    }
+  }}
+/>
+
         <SafeAreaView style={{ flex: 1 }}>
           <ScrollView
             removeClippedSubviews={true}
@@ -282,7 +550,66 @@ export default function Todo() {
             style={styles.container}
             contentContainerStyle={{ paddingBottom: 120 }}
           >
-            {visiblePlans.length === 0 && (
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: "rgba(255,255,255,0.10)",
+                borderRadius: 16,
+                padding: 5,
+                marginHorizontal: 15,
+                marginTop: 12,
+                marginBottom: 18,
+                gap: 6,
+              }}
+            >
+              <TouchableOpacity
+                onPress={() => setActivePlanTab("individual")}
+                style={{
+                  flex: 1,
+                  paddingVertical: 13,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  backgroundColor: activePlanTab === "individual" ? "#E75091" : "transparent",
+                }}
+              >
+                <Ionicons
+                  name="calendar-outline"
+                  size={19}
+                  color="#FFFFFF"
+                />
+                <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 13, marginTop: 4 }}>
+                  Individual Plans
+                </Text>
+                <Text style={{ color: "#FFFFFF", fontSize: 10, marginTop: 2, opacity: 0.85 }}>
+                  {visiblePlans.filter((plan) => plan.planType !== "group").length} plans
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setActivePlanTab("group")}
+                style={{
+                  flex: 1,
+                  paddingVertical: 13,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  backgroundColor: activePlanTab === "group" ? "#E87928" : "transparent",
+                }}
+              >
+                <Ionicons
+                  name="people-outline"
+                  size={19}
+                  color="#FFFFFF"
+                />
+                <Text style={{ color: "#FFFFFF", fontWeight: "800", fontSize: 13, marginTop: 4 }}>
+                  Group Events
+                </Text>
+                <Text style={{ color: "#FFFFFF", fontSize: 10, marginTop: 2, opacity: 0.85 }}>
+                  {visiblePlans.filter((plan) => plan.planType === "group").length} events
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {displayedPlans.length === 0 && (
               <View style={styles.emptyContainer}>
                 <Feather
                   name="calendar"
@@ -290,10 +617,12 @@ export default function Todo() {
                   color="rgba(255,255,255,0.5)"
                 />
 
-                <Text style={styles.emptyTitle}>No Plans Yet</Text>
+                <Text style={styles.emptyTitle}>
+                  {activePlanTab === "group" ? "No Group Events Yet" : "No Individual Plans Yet"}
+                </Text>
               </View>
             )}
-            {visiblePlans.map((plan) => {
+            {displayedPlans.map((plan) => {
               const creator = {
                 name: plan.createdByName,
                 photos: [plan.createdByPhoto],
@@ -402,6 +731,15 @@ export default function Todo() {
 
                       {expandedPlans.includes(plan.id!) &&
                         plan.requests.map((reqUser) => {
+                          const isAcceptedMember = (plan.acceptedMembers || []).some(
+                            (member) => member.uid === reqUser.uid
+                          );
+                          const isSelectedMember = (selectedGroupRequests[plan.id!] || []).includes(reqUser.uid);
+                          const remainingGroupSlots = Math.max(
+                            0,
+                            (plan.maxParticipants || 6) - 1 - (plan.acceptedMembers || []).length
+                          );
+
                           return (
                             <View key={reqUser.uid} style={styles.reqUserRow}>
                               <TouchableOpacity
@@ -426,15 +764,69 @@ export default function Todo() {
                                 </Text>
                               </TouchableOpacity>
 
-                              <TouchableOpacity
-                                style={styles.smallAcceptBtn}
-                                onPress={() => handleAccept(plan, reqUser.uid)}
-                              >
-                                <Text style={styles.smallBtnText}>Accept</Text>
-                              </TouchableOpacity>
+                              {plan.planType === "group" ? (
+                                <TouchableOpacity
+                                  style={[
+                                    styles.smallAcceptBtn,
+                                    isSelectedMember && { backgroundColor: "#e87928" },
+                                    isAcceptedMember && { backgroundColor: "#15966b", opacity: 0.7 },
+                                  ]}
+                                  disabled={
+                                    isAcceptedMember ||
+                                    (remainingGroupSlots === 0 && !isSelectedMember)
+                                  }
+                                  onPress={() =>
+                                    toggleGroupRequest(
+                                      plan.id!,
+                                      reqUser.uid,
+                                      remainingGroupSlots,
+                                    )
+                                  }
+                                >
+                                  <Text style={styles.smallBtnText}>
+                                    {isAcceptedMember
+                                      ? "Accepted"
+                                      : isSelectedMember
+                                        ? "Selected ?"
+                                        : "Select"}
+                                  </Text>
+                                </TouchableOpacity>
+                              ) : (
+                                <TouchableOpacity
+                                  style={styles.smallAcceptBtn}
+                                  onPress={() => handleAccept(plan, reqUser.uid)}
+                                >
+                                  <Text style={styles.smallBtnText}>Accept</Text>
+                                </TouchableOpacity>
+                              )}
                             </View>
                           );
                         })}
+
+                      {plan.planType === "group" && (
+                        <View style={{ marginTop: 12 }}>
+                          <Text style={[styles.requestCount, { marginBottom: 10 }]}>
+                            Accepted: {(plan.acceptedMembers || []).length}/5 members
+                            {"  "}?{"  "}Group total: 6 including you
+                          </Text>
+
+                          <TouchableOpacity
+                            style={[
+                              styles.interestBtn,
+                              {
+                                backgroundColor: "#e87928",
+                                opacity: (selectedGroupRequests[plan.id!] || []).length === 0 ? 0.5 : 1,
+                              },
+                            ]}
+                            disabled={(selectedGroupRequests[plan.id!] || []).length === 0}
+                            onPress={() => handleAcceptSelectedGroup(plan)}
+                          >
+                            <Text style={styles.btnText}>
+                              Accept Selected ({(selectedGroupRequests[plan.id!] || []).length})
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
                     </View>
                   )}
                 </View>
@@ -497,6 +889,37 @@ export default function Todo() {
               <View style={styles.formCard}>
                 <Text style={styles.formTitle}>Post a Plan</Text>
 
+                <Text style={styles.requestCount}>Choose plan type</Text>
+                <View style={{ flexDirection: "row", gap: 10, marginBottom: 15 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.interestBtn,
+                      { flex: 1 },
+                      planKind === "individual" && { backgroundColor: "#3b82f6" },
+                    ]}
+                    onPress={() => setPlanKind("individual")}
+                  >
+                    <Text style={styles.btnText}>Individual Plan</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.interestBtn,
+                      { flex: 1 },
+                      planKind === "group" && { backgroundColor: "#e87928" },
+                    ]}
+                    onPress={() => setPlanKind("group")}
+                  >
+                    <Text style={styles.btnText}>Group Event</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {planKind === "group" && (
+                  <Text style={[styles.requestCount, { marginBottom: 15 }]}>
+                    Maximum 6 members: you + 5 accepted people.
+                  </Text>
+                )}
+
                 <View style={styles.inputBox}>
                   <Feather name="edit-2" size={18} color="#fff" />
                   <TextInput
@@ -532,6 +955,8 @@ export default function Todo() {
                 <Text style={styles.requestCount}>Who can see this plan?</Text>
 
                 <View style={{ marginBottom: 15 }}>
+                  {Platform.OS !== "ios" && (
+                    <>
                   <TouchableOpacity
                     style={[
                       styles.interestBtn,
@@ -541,7 +966,7 @@ export default function Todo() {
                     ]}
                     onPress={() => setVisibleTo("male")}
                   >
-                    <Text style={styles.btnText}>👦 Only Boys</Text>
+                    <Text style={styles.btnText}>{"\u{1F466} Only Boys"}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -553,9 +978,11 @@ export default function Todo() {
                     ]}
                     onPress={() => setVisibleTo("female")}
                   >
-                    <Text style={styles.btnText}>👧 Only Girls</Text>
+                    <Text style={styles.btnText}>{"\u{1F467} Only Girls"}</Text>
                   </TouchableOpacity>
 
+                    </>
+                  )}
                   <TouchableOpacity
                     style={[
                       styles.interestBtn,
@@ -565,8 +992,19 @@ export default function Todo() {
                     ]}
                     onPress={() => setVisibleTo("everyone")}
                   >
-                    <Text style={styles.btnText}>🌍 Everyone</Text>
+                    <Text style={styles.btnText}>{"\u{1F30D} Everyone"}</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity
+  style={[
+    styles.interestBtn,
+    visibleTo === "verified" && {
+      backgroundColor: "#f59e0b",
+    },
+  ]}
+  onPress={() => setVisibleTo("verified")}
+>
+  <Text style={styles.btnText}>{"\u{2705} Verified Users Only"}</Text>
+</TouchableOpacity>
                 </View>
                 <TouchableOpacity onPress={handleCreate}>
                   <LinearGradient
@@ -600,9 +1038,20 @@ export default function Todo() {
               <Text style={styles.radiusText}>{radius} km</Text>
             </LinearGradient>
           </TouchableOpacity>
-          {!showForm && user.gender === "female" && !hasActivePlan && (
+          {!showForm && !hasActivePlan && (
             <TouchableOpacity
-              onPress={() => setShowForm(true)}
+              onPress={() => {
+  if (
+    Platform.OS === "ios"
+      ? user.premium?.plan !== "creator"
+      : user.gender === "male" && user.premium?.plan !== "creator"
+  ) {
+    setShowInterestPremium(true);
+    return;
+  }
+
+  setShowForm(true);
+}}
               style={styles.createBtnContainer}
             >
               <LinearGradient
@@ -748,7 +1197,7 @@ const styles = StyleSheet.create({
   cancel: { textAlign: "center", color: "#888", marginTop: 15, fontSize: 16 },
   radiusBtnContainer: {
     position: "absolute",
-    bottom: 90,
+    bottom: 160,
     right: 20,
   },
 
@@ -769,7 +1218,7 @@ const styles = StyleSheet.create({
   },
   createBtnContainer: {
     position: "absolute",
-    bottom: 25,
+    bottom: 95,
     right: 20,
   },
   createBtn: {
@@ -796,3 +1245,7 @@ const styles = StyleSheet.create({
   },
   createText: { color: "white", fontWeight: "bold", fontSize: 18 },
 });
+
+
+
+

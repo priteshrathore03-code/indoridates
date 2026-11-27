@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import type { SwipeUser } from "../(tabs)/home";
+import type { SwipeUser } from "../../../types/swipe";
 
 interface MatchModalProps {
   currentUser: SwipeUser;

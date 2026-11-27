@@ -1,9 +1,12 @@
+import * as Crypto from "expo-crypto";
+import * as AppleAuthentication from "expo-apple-authentication";
 import { Ionicons } from "@expo/vector-icons";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import { useRouter } from "expo-router";
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
+  OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
@@ -37,6 +40,8 @@ export default function Login() {
         webClientId:
           "860588660053-p5rk7kth3hbavua92d5bog1pa87sdp7h.apps.googleusercontent.com",
         // For iOS, the webClientId above is used for authentication
+	iosClientId:
+    "860588660053-uju1gef2drr9tndtfgfj2hk3iid3tlft.apps.googleusercontent.com",
         // Ensure GoogleService-Info.plist is added to Xcode for native iOS features
       });
     }
@@ -45,6 +50,7 @@ export default function Login() {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -135,11 +141,62 @@ export default function Login() {
     }
   };
 
+  const handleAppleLogin = async () => {
+    if (loading) return;
+
+    try {
+      setLoading(true);
+
+      const rawNonce = Crypto.randomUUID();
+      const hashedNonce = await Crypto.digestStringAsync(
+        Crypto.CryptoDigestAlgorithm.SHA256,
+        rawNonce,
+      );
+
+      const appleResult = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+        nonce: hashedNonce,
+      });
+
+      if (!appleResult.identityToken) {
+        throw new Error("Apple Sign-In did not return an identity token.");
+      }
+
+      const provider = new OAuthProvider("apple.com");
+      const credential = provider.credential({
+        idToken: appleResult.identityToken,
+        rawNonce,
+      });
+
+      const userCredential = await signInWithCredential(auth, credential);
+      await registerForPushNotifications(userCredential.user.uid);
+      router.replace("/");
+    } catch (error: any) {
+      if (error?.code !== "ERR_REQUEST_CANCELED") {
+        console.error("Apple Login Error:", error?.message);
+        Alert.alert(
+          "Apple Sign-In Error",
+          error?.message || "Failed to sign in with Apple. Please try again.",
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleAuth = async () => {
     if (loading) return;
 
     if (!email.trim() || !password.trim()) {
       Alert.alert("Error", "Enter email and password");
+      return;
+    }
+
+    if (isRegister && password.trim() !== confirmPassword.trim()) {
+      Alert.alert("Error", "Passwords do not match");
       return;
     }
 
@@ -199,77 +256,148 @@ export default function Login() {
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.overlay}
         >
-          <View style={styles.card}>
-            <Text style={styles.title}>
-              {isRegister ? "Create Account" : "Welcome Back"}
-            </Text>
+          <View style={styles.content}>
 
-            <TextInput
-              placeholder="Email"
-              placeholderTextColor="#ccc"
-              style={styles.input}
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-            />
-
-            <View style={styles.passwordContainer}>
-              <TextInput
-                placeholder="Password"
-                placeholderTextColor="#ccc"
-                style={styles.passwordInput}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-              />
-
-              <Pressable onPress={() => setShowPassword(!showPassword)}>
-                <Ionicons
-                  name={showPassword ? "eye-off" : "eye"}
-                  size={22}
-                  color="#fff"
-                />
-              </Pressable>
+            <View style={styles.brandSection}>
+              <Text style={styles.logo}>TODO</Text>
+              <Text style={styles.brandTagline}>Meet. Connect. Explore.</Text>
             </View>
 
-            <TouchableOpacity
-              style={styles.button}
-              onPress={handleAuth}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.buttonText}>
-                  {isRegister ? "Register" : "Login"}
-                </Text>
-              )}
-            </TouchableOpacity>
+            <View style={styles.card}>
+              <View style={styles.iconCircle}>
+                <Ionicons
+                  name={isRegister ? "person-add-outline" : "person-outline"}
+                  size={28}
+                  color="#ff1654"
+                />
+              </View>
 
-            <TouchableOpacity
-              style={styles.googleButton}
-              onPress={handleGoogleLogin}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={styles.buttonText}>Continue with Google</Text>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity onPress={handleForgotPassword}>
-              <Text style={styles.forgotText}>Forgot Password?</Text>
-            </TouchableOpacity>
-            <Text style={styles.noteText}>
-              Check Inbox / Spam / Promotions for email
-            </Text>
-            <TouchableOpacity onPress={() => setIsRegister(!isRegister)}>
-              <Text style={styles.switchText}>
-                {isRegister
-                  ? "Already have an account? Login"
-                  : "New user? Create account"}
+              <Text style={styles.title}>
+                {isRegister ? "Create Account" : "Welcome Back"}
               </Text>
-            </TouchableOpacity>
+
+              <Text style={styles.description}>
+                {isRegister
+                  ? "Join TODO and start exploring"
+                  : "Sign in to continue your journey"}
+              </Text>
+
+              <View style={styles.inputWrapper}>
+                <Ionicons name="mail-outline" size={20} color="#777" />
+                <TextInput
+                  placeholder="Email"
+                  placeholderTextColor="#999"
+                  style={styles.input}
+                  value={email}
+                  onChangeText={setEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                />
+              </View>
+
+              <View style={styles.inputWrapper}>
+                <Ionicons name="lock-closed-outline" size={20} color="#777" />
+
+                <TextInput
+                  placeholder="Password"
+                  placeholderTextColor="#999"
+                  style={styles.input}
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                />
+
+                <Pressable onPress={() => setShowPassword(!showPassword)}>
+                  <Ionicons
+                    name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    size={21}
+                    color="#777"
+                  />
+                </Pressable>
+              </View>
+
+
+              {isRegister && (
+                <View style={styles.inputWrapper}>
+                  <Ionicons name="lock-closed-outline" size={20} color="#777" />
+                  <TextInput
+                    placeholder="Confirm Password"
+                    placeholderTextColor="#999"
+                    style={styles.input}
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    secureTextEntry={!showPassword}
+                  />
+                </View>
+              )}
+
+              <TouchableOpacity
+                style={styles.button}
+                onPress={handleAuth}
+                disabled={loading}
+                activeOpacity={0.85}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <>
+                    <Text style={styles.buttonText}>
+                      {isRegister ? "Register" : "Login"}
+                    </Text>
+                    <Ionicons name="arrow-forward" size={20} color="#fff" />
+                  </>
+                )}
+              </TouchableOpacity>
+
+              {Platform.OS === "ios" && !isRegister && (
+                <AppleAuthentication.AppleAuthenticationButton
+                  buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                  buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                  cornerRadius={15}
+                  style={{ width: "100%", height: 52, marginBottom: 12 }}
+                  onPress={handleAppleLogin}
+                />
+              )}
+
+              <TouchableOpacity
+                style={styles.googleButton}
+                onPress={handleGoogleLogin}
+                disabled={loading}
+                activeOpacity={0.85}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#333" />
+                ) : (
+                  <>
+                    <View style={styles.googleIcon}>
+                      <Text style={styles.googleG}>G</Text>
+                    </View>
+                    <Text style={styles.googleText}>
+                      Continue with Google
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+
+              {!isRegister && (
+                <TouchableOpacity onPress={handleForgotPassword}>
+                  <Text style={styles.forgotText}>Forgot Password?</Text>
+                </TouchableOpacity>
+              )}
+
+              <Text style={styles.noteText}>
+                Check Inbox / Spam / Promotions for email
+              </Text>
+
+              <TouchableOpacity onPress={() => setIsRegister(!isRegister)}>
+                <Text style={styles.switchText}>
+                  {isRegister
+                    ? "Already have an account? Login"
+                    : "New user? Create account"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
           </View>
         </KeyboardAvoidingView>
       </ImageBackground>
@@ -280,92 +408,179 @@ export default function Login() {
 const styles = StyleSheet.create({
   background: {
     flex: 1,
-    width: "100%",
-    height: "100%",
   },
+
   image: {
     width: "100%",
     height: "100%",
   },
+
   overlay: {
+    flex: 1,
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+
+  content: {
     flex: 1,
     justifyContent: "center",
     paddingHorizontal: 20,
-    backgroundColor: "rgba(0,0,0,0.35)",
   },
+
+  brandSection: {
+    alignItems: "center",
+    marginBottom: 18,
+  },
+
+  logo: {
+    fontSize: 38,
+    fontWeight: "900",
+    color: "#ff1654",
+    letterSpacing: 3,
+    textShadowColor: "rgba(255,255,255,0.8)",
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 5,
+  },
+
+  brandTagline: {
+    marginTop: 3,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#3f3151",
+    letterSpacing: 0.8,
+  },
+
   card: {
-    backgroundColor: "rgba(255,255,255,0.15)",
-    padding: 30,
-    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.90)",
+    padding: 24,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.3)",
+    borderColor: "rgba(255,255,255,0.95)",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 25,
+    elevation: 10,
   },
+
+  iconCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: "#ffe5ed",
+    alignSelf: "center",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+
   title: {
-    fontSize: 26,
-    fontWeight: "bold",
-    marginBottom: 25,
+    fontSize: 27,
+    fontWeight: "800",
     textAlign: "center",
-    color: "white",
+    color: "#2f2438",
+    marginBottom: 5,
   },
-  input: {
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.4)",
-    padding: 14,
-    marginBottom: 15,
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.2)",
-    color: "white",
+
+  description: {
+    textAlign: "center",
+    color: "#777",
+    fontSize: 13,
+    marginBottom: 20,
   },
-  passwordContainer: {
+
+  inputWrapper: {
+    height: 54,
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.4)",
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.2)",
-    paddingHorizontal: 14,
+    borderColor: "#e4dfe5",
+    borderRadius: 15,
+    backgroundColor: "#fff",
+    paddingHorizontal: 15,
+    marginBottom: 13,
+  },
+
+  input: {
+    flex: 1,
+    color: "#333",
+    fontSize: 15,
+    marginLeft: 10,
+  },
+
+  button: {
+    height: 54,
+    backgroundColor: "#ff1654",
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 3,
+    marginBottom: 12,
+    shadowColor: "#ff1654",
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 5,
+  },
+
+  googleButton: {
+    height: 54,
+    backgroundColor: "#fff",
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: "#e2e2e2",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
     marginBottom: 15,
   },
 
-  passwordInput: {
-    flex: 1,
-    paddingVertical: 14,
-    color: "white",
-  },
-  button: {
-    backgroundColor: "#ff4d6d",
-    padding: 15,
-    borderRadius: 12,
+  googleIcon: {
+    width: 24,
+    height: 24,
     alignItems: "center",
-    marginBottom: 15,
+    justifyContent: "center",
+    marginRight: 8,
   },
-  googleButton: {
-    backgroundColor: "#4285F4",
-    padding: 15,
-    borderRadius: 12,
-    alignItems: "center",
-    marginBottom: 15,
+
+  googleG: {
+    fontSize: 21,
+    fontWeight: "800",
+    color: "#4285F4",
   },
+
+  googleText: {
+    color: "#333",
+    fontSize: 15,
+    fontWeight: "600",
+  },
+
   buttonText: {
-    color: "white",
-    fontWeight: "bold",
+    color: "#fff",
+    fontWeight: "800",
     fontSize: 16,
   },
+
   forgotText: {
     textAlign: "center",
-    color: "#FFD700",
-    fontWeight: "600",
-    marginBottom: 15,
+    color: "#ff1654",
+    fontWeight: "700",
+    fontSize: 14,
+    marginBottom: 13,
   },
+
   noteText: {
     textAlign: "center",
-    color: "#ddd",
-    fontSize: 12,
-    marginBottom: 12,
+    color: "#999",
+    fontSize: 11,
+    marginBottom: 13,
   },
+
   switchText: {
     textAlign: "center",
-    color: "#fff",
-    fontWeight: "600",
+    color: "#ff1654",
+    fontWeight: "700",
+    fontSize: 14,
   },
 });

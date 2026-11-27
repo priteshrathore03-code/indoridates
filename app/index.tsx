@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 
 import { auth, db } from "../firebaseConfig";
 
@@ -41,7 +41,7 @@ export default function Index() {
           router.replace("/profile-completion");
         } else {
           // 🔥 Direct app
-          router.replace("/(tabs)/home");
+          router.replace(Platform.OS === "ios" ? "/(tabs)/ideas" : "/(tabs)/home");
         }
       } catch (e) {
         console.log("INDEX ERROR:", e);

@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 
-import type { SwipeUser } from "../(tabs)/home";
+import type { SwipeUser } from "../../../types/swipe";
 import SwipeCard from "./SwipeCard";
 
 const { width, height } = Dimensions.get("window");

@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import type { SwipeUser } from "../(tabs)/home";
+import type { SwipeUser } from "../../../types/swipe";
 
 interface SwipeCardProps {
   user: SwipeUser;
@@ -31,6 +31,7 @@ const SwipeCard = ({
   if (!user) return null;
 
   const currentMedia = user.media?.[mediaIndex];
+  console.log('PROFILE MEDIA:', user.id, user.name, user.media);
 
   if (!currentMedia) {
     return <View style={styles.imageContainer} />;

@@ -41,3 +41,35 @@ app-example
 # generated native folders
 /ios
 /android
+
+credentials.json
+credentials/
+
+# Local IDE files and safety backups
+.idea/
+*.backup*
+
+# Do not upload generated/copied Functions native project
+/functions/android/
+/functions/app.json
+
+# Local audit and backup files
+/firestore.rules.backup-public
+/todo_*.txt
+/notification_*.txt
+/services/notificationService.git-original.ts
+
+# Local Apple review audit backups - never upload
+/apple-audit-backup/
+/apple-iap-backup-*/
+/audit-android-*/
+/audit-ios*/
+/audit-ios/
+/*.bak-*
+/*.before-*
+*.backup-before-*
+
+# Local source backups - keep out of GitHub
+*.bak-*
+*.before-*
+*.backup-*

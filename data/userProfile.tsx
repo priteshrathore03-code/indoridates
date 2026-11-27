@@ -1,5 +1,5 @@
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
 import {
   createContext,
   ReactNode,
@@ -34,6 +34,16 @@ export type UserProfileState = {
   banned?: boolean;
 
   isProfileComplete?: boolean;
+    premium?: {
+    active: boolean;
+    plan: "free" | "interest" | "creator";
+    expiresAt?: number | null;
+  };
+
+  todo?: {
+    dailyCreated: number;
+    lastCreatedAt?: number | null;
+  };
 };
 
 type UserContextType = {
@@ -42,6 +52,23 @@ type UserContextType = {
   saveProfile: (profile: Partial<UserProfileState>) => Promise<void>;
   logout: () => Promise<void>;
 };
+
+const buildPublicProfile = (uid: string, data: any) => ({
+  uid,
+  name: data.name || "",
+  age: typeof data.age === "number" ? data.age : 18,
+  gender: data.gender || "",
+  bio: data.bio || "",
+  photos: Array.isArray(data.photos) ? data.photos : [],
+  video: data.video || "",
+  verification: {
+    status: data.verification?.status === "verified" ? "verified" : "not_verified",
+  },
+  isProfileComplete: !!data.name && Array.isArray(data.photos) && data.photos.length > 0,
+  // Approximate coordinates only; never publish the exact location.
+  latitude: Number.isFinite(data.latitude) ? Math.round(data.latitude * 100) / 100 : null,
+  longitude: Number.isFinite(data.longitude) ? Math.round(data.longitude * 100) / 100 : null,
+});
 
 const UserContext = createContext<UserContextType | null>(null);
 
@@ -75,6 +102,12 @@ export const UserProfileProvider = ({ children }: { children: ReactNode }) => {
           }
 
           const data = snap.data();
+
+          void setDoc(
+            doc(db, "profiles", firebaseUser.uid),
+            buildPublicProfile(firebaseUser.uid, data),
+            { merge: true },
+          ).catch((error) => console.log("PUBLIC PROFILE SYNC ERROR:", error));
 
           const isComplete = !!(
             data.name &&
@@ -128,9 +161,14 @@ export const UserProfileProvider = ({ children }: { children: ReactNode }) => {
         longitude,
         warnings: 0,
         banned: false,
-      };
+       };
 
       await setDoc(doc(db, "users", uid), updatedData, { merge: true });
+      await setDoc(
+        doc(db, "profiles", uid),
+        buildPublicProfile(uid, updatedData),
+        { merge: true },
+      );
 
       setUser((prev) => {
         const merged = { ...(prev || {}), ...updatedData } as UserProfileState;

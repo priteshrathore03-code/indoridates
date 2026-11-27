@@ -1,9 +1,17 @@
 {
-  "extends": "expo/tsconfig.base",
-  "compilerOptions": {
-    "strict": true,
-    "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true,
-    "jsx": "react-jsx"
-  }
+    "extends":  "expo/tsconfig.base",
+    "compilerOptions":  {
+                            "strict":  true,
+                            "esModuleInterop":  true,
+                            "allowSyntheticDefaultImports":  true,
+                            "jsx":  "react-jsx",
+                            "moduleSuffixes":  [
+                                                   ".ios",
+                                                   ".android",
+                                                   ""
+                                               ]
+                        },
+    "exclude":  [
+                    "apple-audit-backup", "apple-iap-backup-20261126", "apple-iap-backup-20261127"
+                ]
 }

@@ -1,40 +1,70 @@
-{
-  "expo": {
-    "name": "IndoriDates",
-    "slug": "indoridates",
-    "scheme": "indoridates",
-    "version": "1.0.1",
-    "orientation": "portrait",
-    "platforms": ["ios", "android", "web"],
-    "jsEngine": "hermes",
-    "plugins": ["expo-router", "expo-web-browser", "expo-font", "expo-audio"],
-    "icon": "./assets/images/icon.png",
-    "android": {
-      "package": "com.indoridates.app2",
-      "versionCode": 4,
+﻿{
+    "expo":  {
+                 "name":  "Todo",
+                 "slug":  "indoridates",
+                 "scheme":  "todo",
+                 "version":  "1.0",
+                 "orientation":  "portrait",
+                 "platforms":  [
+                                   "ios",
+                                   "android",
+                                   "web"
+                               ],
+                 "jsEngine":  "hermes",
+                 "plugins":  [
+                                 "expo-router",
+                                 "expo-web-browser",
+                                 "expo-font",
+                                 "expo-audio",
+                                 "expo-iap",
+                                 "expo-notifications",
+                                 "expo-asset",
+                                 "expo-apple-authentication",
+                                 "./plugins/withIOSModularHeaders"
+                             ],
+                 "icon":  "./assets/images/icon.png",
+                 "android":  {
+                                 "package":  "com.indoridates.app2",
+                                 "versionCode":  44,
+                                 "permissions":  [
+                                                     "RECORD_AUDIO",
+                                                     "android.permission.RECORD_AUDIO",
+                                                     "android.permission.MODIFY_AUDIO_SETTINGS"
+                                                 ],
+                                 "googleServicesFile":  "./google-services.json",
+                                 "adaptiveIcon":  {
+                                                      "foregroundImage":  "./assets/images/adaptive-icon.png",
+                                                      "backgroundColor":  "#ffffff"
+                                                  }
+                             },
+                 "ios":  {
+                             "bundleIdentifier":  "com.indoridates.app",
+                             "buildNumber":  "2",
+                             "config":  {
+                                            "googleMapsApiKey":  "AIzaSyAMY6AWM6ZPZcVNjs1AHqXcOTUQR3PV2rM"
+                                        },
+                             "usesIcloudStorage":  false,
+                             "infoPlist":  {
+                                               "NSLocationWhenInUseUsageDescription":  "IndoriDates uses your location to calculate distances to nearby users and filter Todo plans by your selected radius. For example, your location helps show how far another user is from you and hide plans outside your chosen distance.",
+                                               "ITSAppUsesNonExemptEncryption":  false,
+                                               "CFBundleURLTypes":  [
+                                                                        {
+                                                                            "CFBundleURLSchemes":  [
+                                                                                                       "com.googleusercontent.apps.860588660053-uju1gef2drr9tndtfgfj2hk3iid3tlft"
+                                                                                                   ]
+                                                                        }
+                                                                    ]
+                                           },
+                             "usesAppleSignIn":  true,
+                             "googleServicesFile":  "./GoogleService-Info.plist"
+                         },
+                 "extra":  {
+                               "router":  {
 
-      "permissions": ["RECORD_AUDIO"],
-
-      "googleServicesFile": "./google-services.json",
-
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      }
-    },
-    "ios": {
-      "bundleIdentifier": "com.indoridates.app",
-      "buildNumber": "2",
-      "config": {
-        "googleMapsApiKey": "AIzaSyAMY6AWM6ZPZcVNjs1AHqXcOTUQR3PV2rM"
-      },
-      "usesIcloudStorage": false
-    },
-    "extra": {
-      "router": {},
-      "eas": {
-        "projectId": "8185859b-c4d1-4dab-b84a-7bf1ce0aecb0"
-      }
-    }
-  }
+                                          },
+                               "eas":  {
+                                           "projectId":  "8185859b-c4d1-4dab-b84a-7bf1ce0aecb0"
+                                       }
+                           }
+             }
 }
