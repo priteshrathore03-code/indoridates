@@ -41,14 +41,14 @@ export default function InterestPremiumModal({
           {/* Interest Pass */}
 
           <View style={styles.planCard}>
-            <Text style={styles.icon}>ðŸ’Ž</Text>
+            <Text style={styles.icon}>💎</Text>
 
             <Text style={styles.planTitle}>
               Interest Pass
             </Text>
 
             <Text style={styles.price}>
-              â‚¹99 / Month
+              ₹99 / Month
             </Text>
 
             <Row text="Unlimited Interests" />
@@ -74,11 +74,11 @@ export default function InterestPremiumModal({
       style={styles.creatorCard}
     >
       <Text style={styles.best}>
-        â­ BEST VALUE
+        ⭐ BEST VALUE
       </Text>
 
       <Text style={styles.icon}>
-        ðŸ‘‘
+        👑
       </Text>
 
       <Text style={styles.planTitleDark}>
@@ -86,16 +86,16 @@ export default function InterestPremiumModal({
       </Text>
 
       <Text style={styles.priceDark}>
-        â‚¹199 / Month
+        ₹199 / Month
       </Text>
 
       <RowDark text="Unlimited Plans" />
       <RowDark text="Unlimited Interests" />
-      <RowDark text="Premium Badge ðŸ‘‘" />
+      <RowDark text="Premium Badge 👑" />
       <RowDark text="Top Profile Ranking" />
 
       <Text style={styles.saveText}>
-        Save â‚¹38 every month compared to buying separately.
+        Save ₹38 every month compared to buying separately.
       </Text>
 
       <TouchableOpacity
